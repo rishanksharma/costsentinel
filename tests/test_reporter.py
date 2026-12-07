@@ -1,0 +1,125 @@
+
+import csv
+import json
+import tempfile
+import unittest
+from decimal import Decimal
+from pathlib import Path
+
+from reporter import (
+    build_service_comparison,
+    generate_reports,
+    percentage_change,
+)
+from historical_analysis import load_json, extract_monthly_costs
+
+
+ROOT = Path(__file__).resolve().parents[1]
+FIXTURES = ROOT / "tests" / "fixtures"
+
+
+class TestReporter(unittest.TestCase):
+
+    def setUp(self):
+        self.september = extract_monthly_costs(
+            load_json(FIXTURES / "september-demo.json")
+        )
+        self.october = extract_monthly_costs(
+            load_json(FIXTURES / "october-demo.json")
+        )
+        self.november = extract_monthly_costs(
+            load_json(FIXTURES / "november-demo.json")
+        )
+
+    def test_percentage_change(self):
+        result = percentage_change(
+            Decimal("31.10"), Decimal("62.70")
+        )
+        self.assertEqual(
+            result.quantize(Decimal("0.01")),
+            Decimal("101.61"),
+        )
+
+    def test_percentage_change_with_zero_baseline(self):
+        self.assertIsNone(
+            percentage_change(Decimal("0"), Decimal("10"))
+        )
+
+    def test_service_comparison_detects_new_service(self):
+        comparison = build_service_comparison(
+            self.october, self.november
+        )
+
+        dynamodb = next(
+            item for item in comparison
+            if item["service"] == "Amazon DynamoDB"
+        )
+
+        self.assertEqual(dynamodb["status"], "NEW")
+        self.assertEqual(dynamodb["current_cost"], Decimal("10.00"))
+
+    def test_service_comparison_detects_increase(self):
+        comparison = build_service_comparison(
+            self.october, self.november
+        )
+
+        ec2 = next(
+            item for item in comparison
+            if item["service"] == "Amazon Elastic Compute Cloud"
+        )
+
+        self.assertEqual(ec2["status"], "INCREASED")
+        self.assertEqual(ec2["change"], Decimal("21.25"))
+
+    def test_generate_report_files(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            output_dir = Path(temp_dir)
+
+            generate_reports(
+                [
+                    FIXTURES / "september-demo.json",
+                    FIXTURES / "october-demo.json",
+                ],
+                FIXTURES / "november-demo.json",
+                output_dir,
+            )
+
+            summary_path = output_dir / "summary.json"
+            comparison_path = output_dir / "service_comparison.csv"
+            anomalies_path = output_dir / "anomalies.json"
+
+            self.assertTrue(summary_path.exists())
+            self.assertTrue(comparison_path.exists())
+            self.assertTrue(anomalies_path.exists())
+
+            summary = json.loads(
+                summary_path.read_text(encoding="utf-8")
+            )
+
+            self.assertEqual(summary["previous_period"]["total_cost"], "31.10")
+            self.assertEqual(summary["current_period"]["total_cost"], "62.70")
+            self.assertEqual(summary["total_change"], "31.60")
+            self.assertEqual(summary["anomaly_count"], 2)
+
+            with comparison_path.open(
+                newline="", encoding="utf-8"
+            ) as file:
+                rows = list(csv.DictReader(file))
+
+            self.assertTrue(
+                any(row["service"] == "Amazon DynamoDB" for row in rows)
+            )
+
+            anomalies = json.loads(
+                anomalies_path.read_text(encoding="utf-8")
+            )
+
+            self.assertEqual(len(anomalies), 2)
+            self.assertEqual(
+                {item["severity"] for item in anomalies},
+                {"HIGH"},
+            )
+
+
+if __name__ == "__main__":
+    unittest.main()

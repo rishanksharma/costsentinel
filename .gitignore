@@ -27,3 +27,10 @@ venv/
 .idea/
 .DS_Store
 Thumbs.db
+# Test and generated output
+.pytest_cache/
+reports/
+
+# Generated cost reports and actual AWS billing data
+infracost-report.json
+october-costs.json

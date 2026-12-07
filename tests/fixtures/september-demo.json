@@ -1,0 +1,41 @@
+
+{
+  "ResultsByTime": [
+    {
+      "TimePeriod": {
+        "Start": "2026-09-01",
+        "End": "2026-10-01"
+      },
+      "Estimated": false,
+      "Groups": [
+        {
+          "Keys": ["Amazon Elastic Compute Cloud"],
+          "Metrics": {
+            "UnblendedCost": {
+              "Amount": "12.50",
+              "Unit": "USD"
+            }
+          }
+        },
+        {
+          "Keys": ["Amazon Simple Storage Service"],
+          "Metrics": {
+            "UnblendedCost": {
+              "Amount": "2.10",
+              "Unit": "USD"
+            }
+          }
+        },
+        {
+          "Keys": ["Amazon Relational Database Service"],
+          "Metrics": {
+            "UnblendedCost": {
+              "Amount": "8.00",
+              "Unit": "USD"
+            }
+          }
+        }
+      ]
+    }
+  ]
+}
