@@ -105,6 +105,83 @@ class HistoricalAnalysisTests(unittest.TestCase):
         self.assertEqual(result["difference"], Decimal("10.00"))
         self.assertIsNone(result["percentage"])
 
+    def test_preserve_tiny_monthly_cost(self):
+        report = extract_monthly_costs(
+            make_response({"EC2": "0.0000003268"})
+        )
+
+        self.assertEqual(
+            report["total"],
+            Decimal("0.0000003268"),
+        )
+
+    def test_preserve_tiny_service_cost_in_comparison(self):
+        previous = extract_monthly_costs(
+            make_response({"EC2": "0"})
+        )
+        current = extract_monthly_costs(
+            make_response({"EC2": "0.0000003268"})
+        )
+
+        result = compare_months(previous, current)
+
+        self.assertEqual(
+            result["difference"],
+            Decimal("0.0000003268"),
+        )
+
+        ec2 = next(
+            item for item in result["services"]
+            if item["service"] == "EC2"
+        )
+
+        self.assertEqual(ec2["status"], "NEW")
+        self.assertEqual(
+            ec2["current"],
+            Decimal("0.0000003268"),
+        )
+    def test_negative_service_amount_status(self):
+        previous = extract_monthly_costs(
+            make_response({"EC2": "0"})
+        )
+        current = extract_monthly_costs(
+            make_response({"EC2": "-0.0000000824"})
+        )
+
+        result = compare_months(previous, current)
+
+        ec2 = next(
+            item for item in result["services"]
+            if item["service"] == "EC2"
+        )
+
+        self.assertEqual(ec2["status"], "NEGATIVE_NET")
+        self.assertEqual(
+            ec2["current"],
+            Decimal("-0.0000000824"),
+        )
+        self.assertIsNone(ec2["percentage"])
+
+    def test_negative_previous_amount_has_no_percentage(self):
+        previous = extract_monthly_costs(
+            make_response({"EC2": "-5.00"})
+        )
+        current = extract_monthly_costs(
+            make_response({"EC2": "-2.00"})
+        )
+
+        result = compare_months(previous, current)
+
+        self.assertIsNone(result["percentage"])
+
+        ec2 = next(
+            item for item in result["services"]
+            if item["service"] == "EC2"
+        )
+
+        self.assertEqual(ec2["status"], "NEGATIVE_NET")
+        self.assertIsNone(ec2["percentage"])
+
     def test_empty_response_periods(self):
         with self.assertRaises(ValueError):
             extract_monthly_costs({"ResultsByTime": []})

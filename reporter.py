@@ -14,8 +14,16 @@ def money(value):
     return str(Decimal(str(value)))
 
 
+def format_percentage(value):
+    """Format percentage values to two decimal places."""
+    if value is None:
+        return None
+
+    return f"{Decimal(str(value)):.2f}"
+
+
 def percentage_change(previous, current):
-    if previous == 0:
+    if previous <= 0:
         return None
     return ((current - previous) / previous) * Decimal("100")
 
@@ -32,7 +40,9 @@ def build_service_comparison(previous, current):
         change = new_cost - old_cost
         percent = percentage_change(old_cost, new_cost)
 
-        if old_cost == 0 and new_cost > 0:
+        if old_cost < 0 or new_cost < 0:
+            status = "NEGATIVE_NET"
+        elif old_cost == 0 and new_cost > 0:
             status = "NEW"
         elif new_cost == 0 and old_cost > 0:
             status = "REMOVED"
@@ -68,7 +78,7 @@ def build_anomaly_records(anomalies, currency):
             "current": money(item.get("current", item.get("actual", 0))),
             "increase": money(item.get("increase", 0)),
             "percentage_increase": (
-                money(item["percentage_increase"])
+                format_percentage(item["percentage_increase"])
                 if item.get("percentage_increase") is not None
                 else None
             ),
@@ -132,7 +142,7 @@ def generate_reports(history_paths, current_path, output_dir):
         "currency": current_month["currency"],
         "total_change": money(total_change),
         "percentage_change": (
-            money(total_percentage) if total_percentage is not None else None
+            format_percentage(total_percentage) if total_percentage is not None else None
         ),
         "anomaly_count": len(anomaly_records),
         "estimated": current_month["estimated"],
@@ -164,7 +174,7 @@ def generate_reports(history_paths, current_path, output_dir):
                 "current_cost": money(item["current_cost"]),
                 "change": money(item["change"]),
                 "percentage_change": (
-                    money(item["percentage_change"])
+                    format_percentage(item["percentage_change"])
                     if item["percentage_change"] is not None
                     else ""
                 ),
@@ -188,7 +198,7 @@ def generate_reports(history_paths, current_path, output_dir):
     print(f"Cost change   : {money(total_change)} {current_month['currency']}")
 
     if total_percentage is not None:
-        print(f"Percentage    : {money(total_percentage)}%")
+        print(f"Percentage    : {format_percentage(total_percentage)}%")
 
     print(f"\nAnomalies detected: {len(anomaly_records)}")
 

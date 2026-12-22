@@ -69,7 +69,7 @@ def parse_cost_response(response):
     }
 
 
-def get_monthly_costs(start_date, end_date, profile_name="costsentinel"):
+def get_monthly_costs(start_date, end_date, profile_name=None):
     """Fetch monthly service-wise costs from AWS Cost Explorer."""
 
     session = boto3.Session(
@@ -113,6 +113,12 @@ def main():
         help="End date (YYYY-MM-DD, exclusive)",
     )
     parser.add_argument(
+        "--profile",
+        default=None,
+        help="Optional AWS CLI profile. Omit on EC2 to use its instance role.",
+    )
+
+    parser.add_argument(
         "--input",
         help="Read a saved Cost Explorer JSON response instead of calling AWS",
     )
@@ -124,7 +130,7 @@ def main():
             response = load_json_file(args.input)
             result = parse_cost_response(response)
         else:
-            result = get_monthly_costs(args.start, args.end)
+            result = get_monthly_costs(args.start, args.end, args.profile)
 
         print("\nCostSentinel - AWS Cost Report")
         print("=" * 40)

@@ -8,6 +8,7 @@ from pathlib import Path
 
 from reporter import (
     build_service_comparison,
+    format_percentage,
     generate_reports,
     percentage_change,
 )
@@ -43,6 +44,36 @@ class TestReporter(unittest.TestCase):
     def test_percentage_change_with_zero_baseline(self):
         self.assertIsNone(
             percentage_change(Decimal("0"), Decimal("10"))
+        )
+
+    def test_negative_baseline_has_no_percentage(self):
+        self.assertIsNone(
+            percentage_change(Decimal("-5"), Decimal("-2"))
+        )
+
+    def test_format_percentage(self):
+        self.assertEqual(
+            format_percentage(Decimal("101.6077")),
+            "101.61",
+        )
+        self.assertIsNone(format_percentage(None))
+
+    def test_negative_service_amount_status(self):
+        previous = {
+            "services": {"EC2": Decimal("0")},
+        }
+        current = {
+            "services": {"EC2": Decimal("-0.0000000824")},
+        }
+
+        comparison = build_service_comparison(previous, current)
+        ec2 = next(item for item in comparison if item["service"] == "EC2")
+
+        self.assertEqual(ec2["status"], "NEGATIVE_NET")
+        self.assertIsNone(ec2["percentage_change"])
+        self.assertEqual(
+            ec2["current_cost"],
+            Decimal("-0.0000000824"),
         )
 
     def test_service_comparison_detects_new_service(self):

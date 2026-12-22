@@ -23,7 +23,7 @@ def shift_month(month_date, offset):
     return date(year, month + 1, 1)
 
 
-def fetch_live_months(lookback, profile_name):
+def fetch_live_months(lookback, profile_name=None):
     """
     Fetch historical and current monthly costs in one Cost Explorer request.
     The API End date is exclusive.
@@ -34,11 +34,11 @@ def fetch_live_months(lookback, profile_name):
     start_date = shift_month(current_start, -lookback)
     end_date = shift_month(current_start, 1)
 
-    session = boto3.Session(profile_name=profile_name)
+    session = boto3.Session(profile_name=profile_name, region_name="us-east-1")
     client = session.client("ce", region_name="us-east-1")
 
     print("Connecting to AWS Cost Explorer...")
-    print(f"Profile: {profile_name}")
+    print(f"Credential source: {profile_name or 'default credential chain (EC2 instance role)'}")
     print(f"Period: {start_date} to {end_date} (end date exclusive)")
 
     response = client.get_cost_and_usage(
@@ -139,8 +139,8 @@ def main():
 
     parser.add_argument(
         "--profile",
-        default="costsentinel",
-        help="AWS CLI profile for live mode (default: costsentinel).",
+        default=None,
+        help="Optional AWS CLI profile. Omit on EC2 to use its instance role.",
     )
 
     args = parser.parse_args()

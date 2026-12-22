@@ -6,7 +6,6 @@ from decimal import Decimal
 from pathlib import Path
 
 
-DISPLAY_THRESHOLD = Decimal("0.000001")
 
 
 def load_json(path):
@@ -35,9 +34,6 @@ def extract_monthly_costs(response):
 
     total = sum(service_costs.values(), Decimal("0"))
 
-    if abs(total) < DISPLAY_THRESHOLD:
-        total = Decimal("0")
-
     return {
         "start": periods[0].get("TimePeriod", {}).get("Start", "Unknown"),
         "end": periods[-1].get("TimePeriod", {}).get("End", "Unknown"),
@@ -57,7 +53,7 @@ def extract_monthly_costs(response):
 
 
 def percentage_change(previous, current):
-    if previous == 0:
+    if previous <= 0:
         return None
 
     return ((current - previous) / abs(previous)) * Decimal("100")
@@ -76,15 +72,11 @@ def compare_months(previous, current):
         old_cost = previous_services.get(service, Decimal("0"))
         new_cost = current_services.get(service, Decimal("0"))
 
-        if abs(old_cost) < DISPLAY_THRESHOLD:
-            old_cost = Decimal("0")
-
-        if abs(new_cost) < DISPLAY_THRESHOLD:
-            new_cost = Decimal("0")
-
         difference = new_cost - old_cost
 
-        if old_cost == 0 and new_cost > 0:
+        if old_cost < 0 or new_cost < 0:
+            status = "NEGATIVE_NET"
+        elif old_cost == 0 and new_cost > 0:
             status = "NEW"
         elif new_cost == 0 and old_cost > 0:
             status = "REMOVED"
@@ -123,11 +115,12 @@ def compare_months(previous, current):
 
 
 def format_money(value, currency):
-    if abs(value) < DISPLAY_THRESHOLD:
-        value = Decimal("0")
+    rounded_value = value.quantize(Decimal("0.01"))
 
-    return f"{value:.2f} {currency}"
+    if rounded_value == Decimal("0.00"):
+        rounded_value = Decimal("0.00")
 
+    return f"{rounded_value:.2f} {currency}"
 
 def print_report(previous, current, comparison):
     currency = current["currency"]
