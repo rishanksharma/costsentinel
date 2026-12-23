@@ -83,6 +83,27 @@ def build_anomaly_records(anomalies, currency):
                 else None
             ),
             "currency": currency,
+            "baseline_method": item.get("baseline_method"),
+            "historical_values": [
+                money(value)
+                for value in item.get("historical_values", [])
+            ],
+            "valid_observation_count": item.get(
+                "valid_observation_count"
+            ),
+            "excluded_observation_count": item.get(
+                "excluded_observation_count"
+            ),
+            "percentage_threshold": (
+                format_percentage(item["percentage_threshold"])
+                if item.get("percentage_threshold") is not None
+                else None
+            ),
+            "minimum_increase_threshold": (
+                money(item["minimum_increase_threshold"])
+                if item.get("minimum_increase_threshold") is not None
+                else None
+            ),
         })
 
     return records

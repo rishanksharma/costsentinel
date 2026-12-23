@@ -7,6 +7,7 @@ from decimal import Decimal
 from pathlib import Path
 
 from reporter import (
+    build_anomaly_records,
     build_service_comparison,
     format_percentage,
     generate_reports,
@@ -101,6 +102,50 @@ class TestReporter(unittest.TestCase):
 
         self.assertEqual(ec2["status"], "INCREASED")
         self.assertEqual(ec2["change"], Decimal("21.25"))
+
+    def test_build_anomaly_records_preserves_metadata(self):
+        anomaly = {
+            "service": "Amazon EC2",
+            "severity": "HIGH",
+            "reason": "UNUSUAL_INCREASE",
+            "baseline": Decimal("10"),
+            "actual": Decimal("25"),
+            "increase": Decimal("15"),
+            "percentage_increase": Decimal("150"),
+            "historical_values": [
+                Decimal("10"),
+                Decimal("12"),
+                Decimal("-2"),
+            ],
+            "valid_observation_count": 2,
+            "excluded_observation_count": 1,
+            "baseline_method": "MEDIAN",
+            "percentage_threshold": Decimal("50"),
+            "minimum_increase_threshold": Decimal("5"),
+        }
+
+        records = build_anomaly_records([anomaly], "USD")
+
+        self.assertEqual(len(records), 1)
+
+        record = records[0]
+
+        self.assertEqual(record["service"], "Amazon EC2")
+        self.assertEqual(record["baseline"], "10")
+        self.assertEqual(record["current"], "25")
+        self.assertEqual(record["increase"], "15")
+        self.assertEqual(record["baseline_method"], "MEDIAN")
+
+        self.assertEqual(
+            record["historical_values"],
+            ["10", "12", "-2"],
+        )
+
+        self.assertEqual(record["valid_observation_count"], 2)
+        self.assertEqual(record["excluded_observation_count"], 1)
+        self.assertEqual(record["percentage_threshold"], "50.00")
+        self.assertEqual(record["minimum_increase_threshold"], "5")
+        self.assertEqual(record["currency"], "USD")
 
     def test_generate_report_files(self):
         with tempfile.TemporaryDirectory() as temp_dir:

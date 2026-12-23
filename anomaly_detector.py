@@ -1,12 +1,10 @@
-
 import argparse
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
+from statistics import median
 
 from historical_analysis import load_json, extract_monthly_costs
 
-
-DISPLAY_THRESHOLD = Decimal("0.000001")
 
 
 def detect_anomalies(
@@ -20,6 +18,20 @@ def detect_anomalies(
     previous_months: list of monthly Cost Explorer summaries
     current_month: latest monthly Cost Explorer summary
     """
+    # Validate thresholds regardless of which caller invokes the function.
+    try:
+        percentage_threshold = Decimal(str(percentage_threshold))
+        minimum_increase = Decimal(str(minimum_increase))
+    except (InvalidOperation, TypeError, ValueError):
+        raise ValueError("Thresholds must be valid numeric values.")
+
+    if (
+        not percentage_threshold.is_finite()
+        or not minimum_increase.is_finite()
+        or percentage_threshold < 0
+        or minimum_increase < 0
+    ):
+        raise ValueError("Thresholds must be finite and non-negative.")
 
     if not previous_months:
         raise ValueError("At least one previous month is required.")
@@ -43,23 +55,30 @@ def detect_anomalies(
             for month in previous_months
         ]
 
-        baseline = sum(
-            historical_values, Decimal("0")
-        ) / Decimal(len(historical_values))
+        # Negative billing observations are not treated as normal usage.
+        valid_values = [
+            value for value in historical_values
+            if value >= Decimal("0")
+        ]
+
+        # No reliable non-negative historical baseline is available.
+        if not valid_values:
+            continue
+
+        baseline = median(valid_values)
 
         actual = current_month["services"].get(
             service, Decimal("0")
         )
 
-        increase = actual - baseline
-
-        if abs(increase) < DISPLAY_THRESHOLD:
+        # A negative current amount is not a spending increase.
+        if actual < Decimal("0"):
             continue
 
-        # A service with no historical spend is treated separately.
-        if abs(baseline) < DISPLAY_THRESHOLD:
-            baseline = Decimal("0")
+        increase = actual - baseline
 
+        # A service with zero historical spend is treated separately.
+        if baseline == Decimal("0"):
             if actual >= minimum_increase:
                 anomalies.append({
                     "service": service,
@@ -69,12 +88,20 @@ def detect_anomalies(
                     "percentage_increase": None,
                     "severity": "HIGH",
                     "reason": "NEW_SERVICE",
+                    "historical_values": historical_values,
+                    "valid_observation_count": len(valid_values),
+                    "excluded_observation_count": (
+                        len(historical_values) - len(valid_values)
+                    ),
+                    "baseline_method": "MEDIAN",
+                    "percentage_threshold": percentage_threshold,
+                    "minimum_increase_threshold": minimum_increase,
                 })
 
             continue
 
         percentage_increase = (
-            increase / abs(baseline)
+            increase / baseline
         ) * Decimal("100")
 
         if (
@@ -95,13 +122,22 @@ def detect_anomalies(
                 "percentage_increase": percentage_increase,
                 "severity": severity,
                 "reason": "UNUSUAL_INCREASE",
+                "historical_values": historical_values,
+                "valid_observation_count": len(valid_values),
+                "excluded_observation_count": (
+                    len(historical_values) - len(valid_values)
+                ),
+                "baseline_method": "MEDIAN",
+                "percentage_threshold": percentage_threshold,
+                "minimum_increase_threshold": minimum_increase,
             })
 
     anomalies.sort(
-        key=lambda item: item["increase"],
-        reverse=True,
+        key=lambda item: (
+            -item["increase"],
+            item["service"].lower(),
+        )
     )
-
     return anomalies
 
 
@@ -137,34 +173,29 @@ def main():
     parser = argparse.ArgumentParser(
         description="Detect unusual AWS service spending."
     )
-
     parser.add_argument(
         "--history",
         nargs="+",
         required=True,
         help="Previous monthly Cost Explorer JSON files, oldest first.",
     )
-
     parser.add_argument(
         "--current",
         required=True,
         help="Latest monthly Cost Explorer JSON file.",
     )
-
     parser.add_argument(
         "--threshold",
         type=Decimal,
         default=Decimal("50"),
         help="Minimum percentage increase (default: 50).",
     )
-
     parser.add_argument(
         "--min-increase",
         type=Decimal,
         default=Decimal("5"),
         help="Minimum absolute increase in currency units (default: 5).",
     )
-
     args = parser.parse_args()
 
     try:
@@ -172,14 +203,9 @@ def main():
             extract_monthly_costs(load_json(path))
             for path in args.history
         ]
-
         current_month = extract_monthly_costs(
             load_json(args.current)
         )
-
-        if args.threshold < 0 or args.min_increase < 0:
-            raise ValueError("Thresholds cannot be negative.")
-
         anomalies = detect_anomalies(
             previous_months,
             current_month,
