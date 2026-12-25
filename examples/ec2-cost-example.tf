@@ -20,13 +20,15 @@ variable "environment" {
 }
 
 resource "aws_instance" "app" {
-  ami           = "ami-0123456789abcdef0"
-  instance_type = var.instance_type
+  ami                         = "ami-0123456789abcdef0"
+  instance_type               = var.instance_type
+  associate_public_ip_address = false
 
   tags = {
     Name        = "costsentinel-app"
-    Environment = var.environment
+    Environment = title(var.environment)
     ManagedBy   = "terraform"
+    Service     = "CostSentinel"
   }
 }
 
