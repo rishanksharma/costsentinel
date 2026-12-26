@@ -4,7 +4,7 @@ import json
 from collections import defaultdict
 from decimal import Decimal
 from pathlib import Path
-
+from datetime import date
 
 
 
@@ -15,38 +15,63 @@ def load_json(path):
 
 def extract_monthly_costs(response):
     """Extract service-wise costs and period from a Cost Explorer response."""
-
     service_costs = defaultdict(Decimal)
     periods = response.get("ResultsByTime", [])
 
     if not periods:
         raise ValueError("No ResultsByTime data found in the input.")
 
-    for period in periods:
+    parsed_periods = []
+    currencies = set()
+
+    for index, period in enumerate(periods):
+        try:
+            time_period = period["TimePeriod"]
+            start = date.fromisoformat(time_period["Start"])
+            end = date.fromisoformat(time_period["End"])
+        except (KeyError, TypeError, ValueError) as exc:
+            raise ValueError(
+                f"Invalid or missing date in period {index + 1}."
+            ) from exc
+
+        if start >= end:
+            raise ValueError(
+                f"Invalid date range in period {index + 1}: "
+                f"{start} to {end}."
+            )
+
+        if parsed_periods and start != parsed_periods[-1][1]:
+            raise ValueError(
+                "Reporting periods must be consecutive and chronological: "
+                f"expected start {parsed_periods[-1][1]}, got {start}."
+            )
+
+        parsed_periods.append((start, end))
+
         for group in period.get("Groups", []):
             service = group.get("Keys", ["Unknown"])[0]
-            amount = Decimal(
-                group.get("Metrics", {})
-                .get("UnblendedCost", {})
-                .get("Amount", "0")
-            )
+            metric = group.get("Metrics", {}).get("UnblendedCost", {})
+
+            amount = Decimal(metric.get("Amount", "0"))
             service_costs[service] += amount
+
+            currencies.add(metric.get("Unit", "USD"))
+
+    if len(currencies) > 1:
+        raise ValueError(
+            "Cannot process reporting periods with different currency units."
+        )
 
     total = sum(service_costs.values(), Decimal("0"))
 
     return {
-        "start": periods[0].get("TimePeriod", {}).get("Start", "Unknown"),
-        "end": periods[-1].get("TimePeriod", {}).get("End", "Unknown"),
-        "currency": next(
-            (
-                group["Metrics"]["UnblendedCost"].get("Unit", "USD")
-                for period in periods
-                for group in period.get("Groups", [])
-                if "UnblendedCost" in group.get("Metrics", {})
-            ),
-            "USD",
+        "start": parsed_periods[0][0].isoformat(),
+        "end": parsed_periods[-1][1].isoformat(),
+        "currency": next(iter(currencies), "USD"),
+        "estimated": any(
+            period.get("Estimated", False)
+            for period in periods
         ),
-        "estimated": any(p.get("Estimated", False) for p in periods),
         "total": total,
         "services": dict(service_costs),
     }

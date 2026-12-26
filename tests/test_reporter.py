@@ -147,6 +147,48 @@ class TestReporter(unittest.TestCase):
         self.assertEqual(record["minimum_increase_threshold"], "5")
         self.assertEqual(record["currency"], "USD")
 
+    def test_rejects_historical_periods_out_of_order(self):
+        from reporter import validate_periods
+
+        with self.assertRaisesRegex(ValueError, "consecutive and chronological"):
+            validate_periods(
+                [self.october, self.september],
+                self.november,
+            )
+
+    def test_rejects_duplicate_historical_periods(self):
+        from reporter import validate_periods
+
+        with self.assertRaisesRegex(ValueError, "consecutive and chronological"):
+            validate_periods(
+                [self.september, self.september],
+                self.november,
+            )
+
+    def test_rejects_gap_before_current_period(self):
+        from reporter import validate_periods
+
+        current = self.november.copy()
+        current["start"] = "2026-11-02"
+
+        with self.assertRaisesRegex(ValueError, "consecutive and chronological"):
+            validate_periods(
+                [self.september, self.october],
+                current,
+            )
+
+    def test_rejects_invalid_reporting_dates(self):
+        from reporter import validate_periods
+
+        current = self.november.copy()
+        current["start"] = "invalid-date"
+
+        with self.assertRaisesRegex(ValueError, "Invalid or missing dates"):
+            validate_periods(
+                [self.september, self.october],
+                current,
+            )
+
     def test_generate_report_files(self):
         with tempfile.TemporaryDirectory() as temp_dir:
             output_dir = Path(temp_dir)
@@ -195,7 +237,30 @@ class TestReporter(unittest.TestCase):
                 {item["severity"] for item in anomalies},
                 {"HIGH"},
             )
+    def test_rejects_currency_mismatch_in_historical_months(self):
+        response = load_json(FIXTURES / "september-demo.json")
 
+        for period in response["ResultsByTime"]:
+            for group in period.get("Groups", []):
+                group["Metrics"]["UnblendedCost"]["Unit"] = "EUR"
 
+        with tempfile.TemporaryDirectory() as temp_dir:
+            september_path = Path(temp_dir) / "september-eur.json"
+            output_dir = Path(temp_dir) / "reports"
+
+            september_path.write_text(
+                json.dumps(response),
+                encoding="utf-8",
+            )
+
+            with self.assertRaisesRegex(ValueError, "different currencies"):
+                generate_reports(
+                    [
+                        september_path,
+                        FIXTURES / "october-demo.json",
+                    ],
+                    FIXTURES / "november-demo.json",
+                    output_dir,
+                )
 if __name__ == "__main__":
     unittest.main()

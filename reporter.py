@@ -4,10 +4,44 @@ import csv
 import json
 from decimal import Decimal
 from pathlib import Path
+from datetime import date
 
 from historical_analysis import load_json, extract_monthly_costs
 from anomaly_detector import detect_anomalies
 
+
+def validate_periods(historical_months, current_month):
+    """Validate chronological, consecutive reporting periods."""
+
+    periods = historical_months + [current_month]
+
+    parsed_periods = []
+
+    for index, period in enumerate(periods):
+        try:
+            start = date.fromisoformat(period["start"])
+            end = date.fromisoformat(period["end"])
+        except (KeyError, TypeError, ValueError) as exc:
+            raise ValueError(
+                f"Invalid or missing dates in reporting period {index + 1}."
+            ) from exc
+
+        if start >= end:
+            raise ValueError(
+                f"Invalid reporting period: {start} to {end}."
+            )
+
+        parsed_periods.append((start, end))
+
+    for index in range(1, len(parsed_periods)):
+        previous_end = parsed_periods[index - 1][1]
+        current_start = parsed_periods[index][0]
+
+        if current_start != previous_end:
+            raise ValueError(
+                "Reporting periods must be consecutive and chronological: "
+                f"expected start {previous_end}, got {current_start}."
+            )
 
 def money(value):
     """Convert Decimal or numeric values into JSON/CSV-friendly strings."""
@@ -114,7 +148,6 @@ def write_json(path, data):
 
 
 def generate_reports(history_paths, current_path, output_dir):
-    output_dir.mkdir(parents=True, exist_ok=True)
 
     historical_months = [
         extract_monthly_costs(load_json(path))
@@ -125,11 +158,23 @@ def generate_reports(history_paths, current_path, output_dir):
     if not historical_months:
         raise ValueError("At least one historical month is required.")
 
+    validate_periods(historical_months, current_month)
+
+
     previous_month = historical_months[-1]
 
-    if previous_month["currency"] != current_month["currency"]:
-        raise ValueError("Previous and current month currencies do not match.")
+    currencies = {
+        month["currency"]
+        for month in historical_months
+    }
+    currencies.add(current_month["currency"])
 
+    if len(currencies) != 1:
+        raise ValueError(
+            "Cannot generate reports with different currencies "
+            "across historical and current months."
+        )
+    output_dir.mkdir(parents=True, exist_ok=True)
     # Month-on-month summary uses the most recent historical month.
     total_change = current_month["total"] - previous_month["total"]
     total_percentage = percentage_change(

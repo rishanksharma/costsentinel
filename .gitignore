@@ -34,3 +34,20 @@ reports/
 # Generated cost reports and actual AWS billing data
 infracost-report.json
 october-costs.json
+
+# AWS credentials and local authentication files
+.aws/
+**/.aws/
+credentials
+credentials.*
+
+# SSH and private keys
+id_rsa
+id_rsa.*
+id_ed25519
+id_ed25519.*
+*.pem
+*.key
+*.ppk
+*.p12
+*.pfx

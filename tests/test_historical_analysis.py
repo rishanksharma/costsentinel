@@ -182,6 +182,45 @@ class HistoricalAnalysisTests(unittest.TestCase):
         self.assertEqual(ec2["status"], "NEGATIVE_NET")
         self.assertIsNone(ec2["percentage"])
 
+    def test_rejects_missing_period_dates(self):
+        response = make_response({"EC2": "10.00"})
+        del response["ResultsByTime"][0]["TimePeriod"]["Start"]
+
+        with self.assertRaisesRegex(ValueError, "date"):
+            extract_monthly_costs(response)
+
+    def test_rejects_invalid_period_dates(self):
+        response = make_response({"EC2": "10.00"})
+        response["ResultsByTime"][0]["TimePeriod"]["Start"] = "invalid-date"
+
+        with self.assertRaisesRegex(ValueError, "date"):
+            extract_monthly_costs(response)
+
+    def test_rejects_non_consecutive_periods(self):
+        response = make_response({"EC2": "10.00"})
+        second_period = make_response({"EC2": "5.00"})["ResultsByTime"][0]
+        second_period["TimePeriod"] = {
+            "Start": "2026-10-02",
+            "End": "2026-11-01",
+        }
+        response["ResultsByTime"].append(second_period)
+
+        with self.assertRaisesRegex(ValueError, "consecutive"):
+            extract_monthly_costs(response)
+
+    def test_rejects_mixed_currencies_across_periods(self):
+        response = make_response({"EC2": "10.00"})
+        second_period = make_response({"S3": "5.00"})["ResultsByTime"][0]
+        second_period["TimePeriod"] = {
+            "Start": "2026-10-01",
+            "End": "2026-11-01",
+        }
+        second_period["Groups"][0]["Metrics"]["UnblendedCost"]["Unit"] = "EUR"
+        response["ResultsByTime"].append(second_period)
+
+        with self.assertRaisesRegex(ValueError, "currency"):
+            extract_monthly_costs(response)
+
     def test_empty_response_periods(self):
         with self.assertRaises(ValueError):
             extract_monthly_costs({"ResultsByTime": []})
